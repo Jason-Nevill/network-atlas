@@ -11,7 +11,8 @@ $python = Get-Command python.exe, py.exe -All -ErrorAction SilentlyContinue | Wh
     ForEach-Object { & $_.Source -c "import sys; print(sys.executable if sys.version_info >= (3, 9) else '')" } | Where-Object { $_ } | Select-Object -First 1
 if (-not $python) { throw "Python 3.9 or newer is needed. Install it from python.org for all users." }
 
-# An earlier Network Atlas gives the port back. Any other program that holds it stops the installation here, before anything is copied.
+# An earlier Network Atlas gives the port back. Any other program that holds it stops the installation here, before anything is copied, and the earlier one goes on.
+$ran = (Get-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue).State -eq "Running"
 Stop-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue
 $port = if ($Options -match '--port +(\d+)') { [int]$Matches[1] } else { 8095 }
 foreach ($wait in 1..10) {
@@ -19,7 +20,10 @@ foreach ($wait in 1..10) {
     if (-not $taken) { break }
     Start-Sleep -Seconds 1
 }
-if ($taken) { throw "Port $port is used by another program (process $($taken.OwningProcess)). Stop it, or choose another port with -Options `"--port 8096`"." }
+if ($taken) {
+    if ($ran) { Start-ScheduledTask -TaskName "Network Atlas" }
+    throw "Port $port is used by another program (process $($taken.OwningProcess)). Stop it, or choose another port with -Options `"--port 8096`"."
+}
 
 $place = Join-Path $env:ProgramFiles "Network Atlas"
 $data = Join-Path $env:ProgramData "Network Atlas"
