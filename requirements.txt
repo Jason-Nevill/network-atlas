@@ -1,0 +1,6 @@
+# What Network Atlas itself uses. requirements.lock holds the exact versions of these and of everything below them; the installers and the container use that.
+fastapi>=0.115
+uvicorn>=0.34
+SQLAlchemy>=2.0
+pysnmp>=7.1
+cryptography>=44

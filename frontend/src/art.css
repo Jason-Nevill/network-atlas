@@ -1,0 +1,5 @@
+/* The drawings. Also part of the saved picture. */
+.b { fill:#2a3b5c; } .d { fill:#0c1424; } .l { fill:#455b84; } .s { fill:#5f77a3; } .a { fill:var(--k); } .gold { fill:#d9a441; } .paper { fill:#dfe7f3; } .scr { fill:#0a2636; stroke:var(--k); stroke-width:.8; stroke-opacity:.7; }
+.line, .mast, .wave, .orbit, .ring, .pulse, .cube, .pin, .shield { fill:none; stroke:var(--k); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; } .mast { stroke:#5f77a3; stroke-width:2.2; } .pin { stroke:#5f77a3; stroke-width:2.4; } .orbit { stroke-dasharray:3 5; } .ring { stroke-width:2; } .cube { fill:var(--k); fill-opacity:.16; } .shield { fill:var(--k); fill-opacity:.28; }
+.lens { fill:var(--k); fill-opacity:.55; } .blade { fill:#5f77a3; } .play { fill:var(--k); }
+.led { fill:#34d399; } .warn .led { fill:#fbbf24; } .down .led { fill:#ff5370; } .off .led { fill:#3b4a66; } .down .art, .off .art { filter:saturate(.25) brightness(.75); }

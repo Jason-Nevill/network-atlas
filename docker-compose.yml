@@ -1,0 +1,25 @@
+services:
+  network-atlas:
+    build: .
+    image: network-atlas:2
+    container_name: network-atlas
+    restart: unless-stopped
+    # ARP, multicast and DHCP are only visible on the network of the host itself. Linux hosts only: Docker Desktop has no such network.
+    network_mode: host
+    # Raw packets for ARP, ping and nmap, and nothing else that root could do.
+    cap_drop: [ALL]
+    cap_add: [NET_RAW, NET_ADMIN]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - atlas-data:/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NETWORK_ATLAS_LISTEN: ${NETWORK_ATLAS_LISTEN:-0.0.0.0}
+      NETWORK_ATLAS_PORT: ${NETWORK_ATLAS_PORT:-8095}
+
+volumes:
+  atlas-data:

@@ -1,77 +1,107 @@
 # Network Atlas
 
-**Version 1.** Try the demo at [htx-tek.com/network-atlas](https://htx-tek.com/network-atlas).
+**Version 2.** Try it with made-up devices at [htx-tek.com/network-atlas](https://htx-tek.com/network-atlas).
 
-Finds the devices on your network, draws them as a flowchart and keeps watching them. One Python file, no packages to install, no cloud, no account.
+Finds the devices on your home network or homelab, works out what each one is and says why, draws how they are connected, and tells you when something new joins or something important goes away. You host it yourself: no cloud, no account.
 
-![A network drawn by Network Atlas](docs/screenshot.png)
+![The map: a gateway, a switch, an access point and what hangs on them. The way of one device is marked.](docs/screenshot.png)
 
-## Look around first
+## Start
 
-```sh
-python3 network_atlas.py demo        # Windows: py network_atlas.py demo
-```
-
-Open http://127.0.0.1:8095. The demo shows made-up devices and scans nothing.
-
-## Use it
+**With Docker, on a Linux host:**
 
 ```sh
-python3 network_atlas.py serve
+cp .env.example .env      # look inside: networks, alerts, SNMP
+docker compose up -d
 ```
 
-It finds the networks this computer is on, scans them, draws the map and checks every device once a minute. To keep it running after a restart:
+Open `http://ADDRESS-OF-THE-HOST:8095`. The first devices appear after seconds; identifying the services of 40 devices takes about three minutes. The container uses the network of the host, because ARP and multicast are not visible anywhere else. Of all the rights of root it keeps two, `NET_RAW` and `NET_ADMIN`.
 
-- **Linux:** `sudo sh install.sh` (a systemd service with its own user)
-- **Windows:** `powershell -ExecutionPolicy Bypass -File install.ps1` in a window opened as administrator (a scheduled task)
+**Without Docker** (Python 3.10 or newer, and `nmap` if you want services and systems identified):
 
-Needs Python 3.9 or newer. Scan only networks that you own or are allowed to scan.
+- Linux: `sudo sh install.sh --listen 0.0.0.0` installs a systemd service without root rights.
+- Windows: `powershell -ExecutionPolicy Bypass -File install.ps1` in a window opened as administrator installs a scheduled task. Windows gives programs no raw access to the network, so listening for ARP and DHCP is left out there.
 
-## What you get
+**Only look around:** `pip install -r requirements.lock`, then `python -m atlas demo`. It shows made-up devices and scans nothing.
 
-- **A drawing for each kind of device:** 29 of them, from firewall and switch to camera, database and AI server. Lights blink when the device answers and turn red when it does not.
-- **Networks as areas**, with the way to the internet on top. Virtual machines and containers stand inside their host.
-- **Watching:** ping and every open port that was found. A device is down after three missed checks. One that answers, but not on a known port, is a warning.
-- **Details on click:** open ports with links, answer time and reachability, what happened and when.
-- **Corrections:** change name, kind and host in the page. Your changes win over later scans. The ✕ beside a port stops watching a service that you removed.
-- **Messages** about new, silent and returning devices to Discord, Slack or Mattermost.
-- **Export:** picture, one-file snapshot (`python3 network_atlas.py snapshot map.html`), and a file for the [Vector Visualizer](https://htx-tek.com/cyber/vector-visualizer).
+Scan only networks that you own or are allowed to scan. Network Atlas refuses public addresses.
 
-If nothing at all answers, Network Atlas says that it has lost its own network instead of reporting every device.
+**There is no login.** With Docker the page is open to your network, but read-only. `NETWORK_ATLAS_ALLOW_CHANGES=1` lets everyone who can open it scan, rename and remove. Do not publish the port to the internet.
+
+## What it does
+
+**Discovery in four stages**, every six hours and when you press *Scan now*:
+
+1. **Who is there?** ARP for the networks the computer is on, ping and common ports for all others, and IPv6 addresses.
+2. **What do they say?** mDNS, UPnP, NetBIOS, DNS names, web page titles and 45 common ports.
+3. **What is connected where?** Switches, routers and access points by SNMP (forwarding tables, LLDP, CDP), a UniFi controller, and Proxmox. OPNsense and pfSense add the hardware addresses of networks behind them.
+4. **What runs there?** `nmap -sV -O --osscan-guess`, only for devices that are new, that changed, or that were last looked at a week ago.
+
+In between it checks every device once a minute and listens for ARP and DHCP, so a new device is noticed the moment it speaks.
+
+**Classification that explains itself.** Every device gets a category, a brand and model if they can be told, a system, and a confidence with the reason: *"Randomized MAC detected; identified as Apple iPhone via DHCP name "Robins-iPhone""*. The order is fixed:
+
+1. The hardware address is normalized. If its second digit is `2`, `6`, `A` or `E`, the device made it up: it is marked as a randomized MAC, and no maker is looked up.
+2. Otherwise the maker comes from the IEEE list, which is included and updates itself every month.
+3. A random address, or a maker whose parts are in everything (Espressif, Intel, Hon Hai, AzureWave), says little. Then names, announced services and open ports decide.
+
+Try it: `python -m atlas explain --mac DA:A1:19:00:00:01 --name Annas-iPhone`
+
+**The page.** A map with the gateway on top, a searchable list with copy buttons for name, IP and MAC address and export as CSV and JSON, events with a watchlist, and the traffic of each interface. Click a device to see the evidence, its ports, its history and its way to the gateway, and to correct what is wrong. Your corrections always win.
+
+![The list of devices](docs/devices.png)
+
+**Alerts** to Discord, Slack, Gotify, ntfy or any webhook: when an unknown device joins (`new`), when a device on the watchlist goes offline or comes back (`critical`), or for every device (`state`). Two hardware addresses that answer for one IP address are reported too: that is a second network card, an address conflict, or ARP spoofing. If nothing at all answers, Network Atlas says that it has lost its own network instead of reporting every device.
+
+**Traffic** from SNMP counters, Proxmox guests, NetFlow version 5 and the computer it runs on.
 
 ## Settings
 
-`python3 network_atlas.py serve --help` lists all options. The most useful:
+Every setting is explained in [`.env.example`](.env.example). For the service on Linux they go into `/etc/network-atlas.env`; `python -m atlas serve --help` lists the same as options. Secrets are read from the environment or from files, never shown in the page and never written to the log.
 
-| Option | Meaning |
+| To see | You need |
 |---|---|
-| `--network 192.0.2.0/24` | Range to scan, can be repeated. Private ranges only, up to a /20 |
-| `--listen 0.0.0.0` | Show the map to your whole network. It is then read-only |
-| `--allow-changes` | Together with `--listen`: everyone who can open the page may change it |
-| `--host-name map.lan` | The page is opened under this name |
-| `--allow-frame http://homeassistant.local:8123` | This page may embed the map |
-| `--names names.txt` | Your own names, one `address name` on each line, like `/etc/hosts` |
+| Which switch port a device is on | SNMP switched on at your switches, and `NETWORK_ATLAS_SNMP_COMMUNITY` or `NETWORK_ATLAS_SNMP_USER` |
+| Which access point a device uses | `NETWORK_ATLAS_UNIFI_URL` and `_KEY` |
+| Guests inside their host, with traffic | `NETWORK_ATLAS_PVE_URL` and `_TOKEN` (role `PVEAuditor`, which may only read). More: `NETWORK_ATLAS_PVE_2_URL` and so on |
+| Names and hardware addresses behind a router | `NETWORK_ATLAS_OPNSENSE_URL`, `_KEY`, `_SECRET`, or `NETWORK_ATLAS_PFSENSE_URL`, `_KEY` (needs the package pfSense-pkg-RESTAPI) |
+| Names from your DHCP server | `--leases` with the lease file of dnsmasq, Pi-hole, Kea or ISC |
+| Your own names | `--names` with one `address name` on each line, like `/etc/hosts` |
 
-These come from the environment, because they are secret:
+**In Home Assistant:** set `NETWORK_ATLAS_ALLOW_FRAMES=http://homeassistant.local:8123`, then add a dashboard of the type *Webpage* with the address of Network Atlas. If you open Home Assistant over https, Network Atlas needs https too, for example behind a reverse proxy.
 
-| Variable | Meaning |
-|---|---|
-| `NETWORK_ATLAS_WEBHOOK` | Address for messages |
-| `NETWORK_ATLAS_PVE_URL`, `NETWORK_ATLAS_PVE_TOKEN` | Proxmox, to place guests in their host. More: `NETWORK_ATLAS_PVE_2_URL` and so on. Use a token with the role `PVEAuditor`, which may only read |
-| `NETWORK_ATLAS_PVE_CA` | Certificate file of your Proxmox. `NETWORK_ATLAS_PVE_INSECURE=1` skips the check |
+**From version 1:** the installers take over its devices, corrections and history. By hand: `python -m atlas serve --import-v1 network-atlas.db`.
 
-## In Home Assistant
+## How it is built
 
-1. Start Network Atlas with `--listen 0.0.0.0 --allow-frame http://homeassistant.local:8123` (the address in your browser when you use Home Assistant).
-2. In Home Assistant: **Settings → Dashboards → Add dashboard → Webpage**, and enter `http://ADDRESS-OF-THE-ATLAS:8095`.
+```
+atlas/
+  classifier.py, rules.py    what is it? pure logic, no network
+  oui.py, data/              the makers, from the IEEE
+  discovery/                 stages 1, 2 and 4, and the listeners
+  plugins/                   SNMP, UniFi, OPNsense, pfSense, Proxmox
+  topology.py                switch tables to a tree
+  engine.py                  runs everything side by side
+  db.py, store.py            SQLite with SQLAlchemy: devices, addresses, ports, history, traffic
+  api.py                     FastAPI
+  alerts.py, flows.py, export.py
+  web/                       the built page
+frontend/                    its source: React, TypeScript, React Flow
+tests/
+```
 
-If you open Home Assistant over https, Network Atlas needs https too, for example behind a reverse proxy: browsers do not show an http page inside an https page.
+```sh
+pip install -r requirements.lock pytest httpx && python -m pytest
+cd frontend && npm ci && npm test && npm run build
+```
 
 ## Limits
 
-- It learns from outside: a scan sees what answers, not cables. Which switch port a device is on is not shown.
-- Hardware addresses are visible only in the network this computer is on. Elsewhere a device that changes its address counts as a new one.
-- IPv4 only.
-- There is no login. By default only the computer it runs on can open it.
+- SNMP was tested with net-snmp and lldpd. The tables of real switches, UniFi, OPNsense and pfSense were tested with answers written after their documentation, not with the products themselves. Please report what does not fit.
+- Unmanaged switches are invisible. A dashed line on the map means: connected somewhere below, the port is not known.
+- Hardware addresses are visible only in the networks the computer is on, unless a router tells them.
+- IPv6 addresses are collected for devices that were found by IPv4. IPv6 networks are not scanned.
+- Phones with a randomized address can come back as a new device when they change it.
+- Docker Desktop on Windows and macOS has no real host network. Use the installer there.
 
-The idea of one canvas for the whole homelab owes a lot to [Homelable](https://github.com/Pouzor/homelable). Network Atlas shares no code with it.
+MIT License. The page includes React and React Flow ([licenses](frontend/public/licenses.txt)). The idea of one canvas for the whole homelab owes a lot to [Homelable](https://github.com/Pouzor/homelable); Network Atlas shares no code with it.

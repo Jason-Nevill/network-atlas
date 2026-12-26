@@ -1,19 +1,21 @@
+// @ts-nocheck: only fixed drawings; the lists inside are as long as the loops that read them.
 // One drawing for each kind of device, 148 x 64, flat, with details that light up when the device answers.
 // Classes: b body, d dark part, l light part, s seam, a accent colour, led blinking light, scr screen.
-const r = (x, y, w, h, c, rx = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${c}"/>`;
-const o = (x, y, q, c) => `<circle cx="${x}" cy="${y}" r="${q}" class="${c}"/>`;
-const p = (d, c) => `<path d="${d}" class="${c}"/>`;
-const each = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
-const led = (x, y, i = 0, q = 1.6) => `<circle cx="${x}" cy="${y}" r="${q}" class="led" style="animation-delay:${(i * 0.37) % 2.1}s"/>`;
-const vents = (x, y, n, gap = 4, h = 8) => each(n, (i) => r(x + i * gap, y, 1.6, h, 's', 0.8));
-const ears = (y, h) => r(4, y, 7, h, 'l', 1.5) + r(137, y, 7, h, 'l', 1.5) + o(7.5, y + 4, 1.1, 'd') + o(140.5, y + 4, 1.1, 'd') + o(7.5, y + h - 4, 1.1, 'd') + o(140.5, y + h - 4, 1.1, 'd');
-const unit = (y, h, inside) => ears(y, h) + r(11, y, 126, h, 'b', 2) + r(11, y, 126, 2, 'l', 1) + inside;
-const port = (x, y, i) => r(x, y, 8, 7, 'd', 1) + r(x + 2.4, y + 4.6, 3.2, 2.4, 's', 0.4) + led(x + 2, y - 2.4, i, 1) ;
-const bay = (x, y, w, h, i) => r(x, y, w, h, 'd', 1.2) + r(x + 1.5, y + 1.5, w - 7, h - 3, 's', 0.8) + led(x + w - 3, y + h / 2, i, 1.1);
+type N = number;
+const r = (x: N, y: N, w: N, h: N, c: string, rx = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${c}"/>`;
+const o = (x: N, y: N, q: N, c: string) => `<circle cx="${x}" cy="${y}" r="${q}" class="${c}"/>`;
+const p = (d: string, c: string) => `<path d="${d}" class="${c}"/>`;
+const each = (n: N, f: (i: N) => string) => Array.from({ length: n }, (_, i) => f(i)).join('');
+const led = (x: N, y: N, i = 0, q = 1.6) => `<circle cx="${x}" cy="${y}" r="${q}" class="led" style="animation-delay:${(i * 0.37) % 2.1}s"/>`;
+const vents = (x: N, y: N, n: N, gap = 4, h = 8) => each(n, (i) => r(x + i * gap, y, 1.6, h, 's', 0.8));
+const ears = (y: N, h: N) => r(4, y, 7, h, 'l', 1.5) + r(137, y, 7, h, 'l', 1.5) + o(7.5, y + 4, 1.1, 'd') + o(140.5, y + 4, 1.1, 'd') + o(7.5, y + h - 4, 1.1, 'd') + o(140.5, y + h - 4, 1.1, 'd');
+const unit = (y: N, h: N, inside: string) => ears(y, h) + r(11, y, 126, h, 'b', 2) + r(11, y, 126, 2, 'l', 1) + inside;
+const port = (x: N, y: N, i: N) => r(x, y, 8, 7, 'd', 1) + r(x + 2.4, y + 4.6, 3.2, 2.4, 's', 0.4) + led(x + 2, y - 2.4, i, 1) ;
+const bay = (x: N, y: N, w: N, h: N, i: N) => r(x, y, w, h, 'd', 1.2) + r(x + 1.5, y + 1.5, w - 7, h - 3, 's', 0.8) + led(x + w - 3, y + h / 2, i, 1.1);
 const stand = r(66, 50, 16, 6, 'l', 0) + r(54, 55, 40, 3.5, 'b', 1.7);
-const code = (x, y) => each(4, (i) => r(x + [0, 5, 5, 0][i], y + i * 6, [26, 34, 19, 12][i], 2.4, i % 2 ? 'a' : 's', 1.2));
+const code = (x: N, y: N) => each(4, (i) => r(x + [0, 5, 5, 0][i], y + i * 6, [26, 34, 19, 12][i], 2.4, i % 2 ? 'a' : 's', 1.2));
 
-export const ART = {
+export const ART: Record<string, string> = {
   internet: o(74, 32, 27, 'b') + p('M47 32h54M74 5v54M74 5c-16 14-16 40 0 54M74 5c16 14 16 40 0 54M51 19c14 6 32 6 46 0M51 45c14-6 32-6 46 0', 'line') +
     p('M18 40c18-34 94-46 112-14', 'orbit') + led(130, 26, 0, 2.6) + led(18, 40, 3, 2.6) + led(74, 5, 5, 2),
   firewall: unit(14, 36, r(17, 20, 34, 24, 'd') + each(3, (row) => each(row % 2 ? 4 : 3, (i) => r(18.4 + i * 10.8 - (row % 2 ? 5 : 0) + (row % 2 && !i ? 5 : 0), 21.6 + row * 7.4, row % 2 && (!i || i === 3) ? 5 : 9.4, 6, 'a', 0.8))) +
@@ -53,5 +55,5 @@ export const ART = {
   home: p('M74 3L30 32h10v26h68V32h10z', 'b') + p('M74 3L30 32h8l36-23l36 23h8z', 'l') + r(66, 40, 16, 18, 'd', 2) + o(79, 49, 1.2, 's') + r(48, 36, 12, 11, 'scr', 1.5) + r(88, 36, 12, 11, 'scr', 1.5) + p('M66 29a11 11 0 0 1 16 0M69.6 32.6a6 6 0 0 1 8.8 0', 'wave') + led(74, 36.4, 0, 1.8) + p('M22 40a20 20 0 0 0 0 16M126 40a20 20 0 0 1 0 16', 'wave'),
   generic: r(34, 12, 80, 40, 'b', 6) + r(34, 12, 80, 4, 'l', 2) + r(42, 23, 40, 20, 'd', 3) + p('M57 29.5c0-7 10-6 9 0c-1 3-4 3-4 6M62 38.6v.4', 'line') + each(3, (i) => led(94, 26 + i * 7, i)) + vents(100, 24, 3, 3.6, 18),
 };
-export const LABEL = { internet: 'Internet', firewall: 'Firewall', router: 'Router', switch: 'Switch', ap: 'Wi-Fi access point', hypervisor: 'Virtual machine host', vm: 'Virtual machine', container: 'Container', server: 'Server', gpu: 'AI / GPU server', nas: 'File storage', backup: 'Backup server', database: 'Database', vault: 'Password vault', dns: 'DNS server', monitor: 'Monitoring', camera: 'Camera', iot: 'Smart device', printer: 'Printer', tv: 'TV / media', phone: 'Phone / tablet', workstation: 'Computer', web: 'Website', chat: 'Chat', automation: 'Automation', security: 'Security', dev: 'Development', certificate: 'Certificates', home: 'Smart home', generic: 'Unknown device' };
-export const COLOR = { internet: '#38bdf8', firewall: '#ff7a59', router: '#38bdf8', switch: '#38bdf8', ap: '#a78bfa', hypervisor: '#fb923c', vm: '#60a5fa', container: '#22d3ee', server: '#60a5fa', gpu: '#a3e635', nas: '#fbbf24', backup: '#34d399', database: '#e879f9', vault: '#facc15', dns: '#2dd4bf', monitor: '#4ade80', camera: '#f472b6', iot: '#fb923c', printer: '#94a3b8', tv: '#818cf8', phone: '#a78bfa', workstation: '#22d3ee', web: '#38bdf8', chat: '#818cf8', automation: '#f472b6', security: '#ff7a59', dev: '#a3e635', certificate: '#facc15', home: '#22d3ee', generic: '#94a3b8' };
+export const LABEL: Record<string, string> = { internet: 'Internet', firewall: 'Firewall', router: 'Router', switch: 'Switch', ap: 'Wi-Fi access point', hypervisor: 'Virtual machine host', vm: 'Virtual machine', container: 'Container', server: 'Server', gpu: 'AI / GPU server', nas: 'File storage', backup: 'Backup server', database: 'Database', vault: 'Password vault', dns: 'DNS server', monitor: 'Monitoring', camera: 'Camera', iot: 'Smart device', printer: 'Printer', tv: 'TV / media', phone: 'Phone / tablet', workstation: 'Computer', web: 'Website', chat: 'Chat', automation: 'Automation', security: 'Security', dev: 'Development', certificate: 'Certificates', home: 'Smart home', generic: 'Unknown device' };
+export const COLOR: Record<string, string> = { internet: '#38bdf8', firewall: '#ff7a59', router: '#38bdf8', switch: '#38bdf8', ap: '#a78bfa', hypervisor: '#fb923c', vm: '#60a5fa', container: '#22d3ee', server: '#60a5fa', gpu: '#a3e635', nas: '#fbbf24', backup: '#34d399', database: '#e879f9', vault: '#facc15', dns: '#2dd4bf', monitor: '#4ade80', camera: '#f472b6', iot: '#fb923c', printer: '#94a3b8', tv: '#818cf8', phone: '#a78bfa', workstation: '#22d3ee', web: '#38bdf8', chat: '#818cf8', automation: '#f472b6', security: '#ff7a59', dev: '#a3e635', certificate: '#facc15', home: '#22d3ee', generic: '#94a3b8' };

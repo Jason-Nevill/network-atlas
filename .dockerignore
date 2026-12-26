@@ -1,0 +1,9 @@
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+atlas/web
+docs
+tests
+*.db*
+.env
+.git
