@@ -1,0 +1,3 @@
+# What the setup program for Windows contains: the locked versions, and what they need on Windows only. The build checks that nothing is missing.
+-r ../requirements.lock
+colorama==0.4.6

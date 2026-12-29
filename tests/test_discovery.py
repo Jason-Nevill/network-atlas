@@ -220,5 +220,6 @@ def test_an_address_without_a_way_does_not_end_the_questions(monkeypatch):
 def test_a_strange_neighbour_entry_is_skipped(monkeypatch):
     table = [{"lladdr": "3c:ec:ef:00:00:01", "dev": "eth0"}, {"lladdr": "3c:ec:ef:00:00:02", "dev": "eth0", "dst": "nonsense"}, "text", {"lladdr": "3c:ec:ef:00:00:03", "dev": "eth0", "dst": "2001:db8::3"}]
     monkeypatch.setattr(net, "LINUX", True)
+    monkeypatch.setattr(net, "WINDOWS", False)
     monkeypatch.setattr(net, "run", lambda argv, *_: json.dumps(table) if argv[0] == "ip" else "")
     assert net.neighbours6(["eth0"]) == {"3C:EC:EF:00:00:03": ["2001:db8::3"]}

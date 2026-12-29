@@ -1,0 +1,8 @@
+# Unlike the container, this build takes the finished web page.
+**/__pycache__
+*
+!install.ps1
+!requirements.lock
+!atlas
+!windows
+**/__pycache__

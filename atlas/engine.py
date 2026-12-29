@@ -13,7 +13,7 @@ import sys
 
 from . import topology
 from .config import env, read_names, yes
-from .discovery import fingerprint, net, passive, sweep
+from .discovery import fingerprint, net, passive, sweep, windows
 from .flows import Collector, own_counters
 from .plugins import proxmox, sense, snmp, unifi
 
@@ -137,13 +137,18 @@ class Engine:
     async def sweep(self):
         """Stage 1. Returns the findings for Store.merge."""
         answers, macs, also, near = {}, {}, {}, set()
-        for card in self.cards if self.raw else ():
+        look = sweep.arp_sweep if self.raw else windows.arp_sweep if net.WINDOWS else None
+        for card in self.cards if look else ():
             for own in card.networks:
-                if card.mac and any(own.network.overlaps(n) for n in self.nets):
+                if (card.mac if self.raw else net.usable(own.network)) and any(own.network.overlaps(n) for n in self.nets):
                     try:
-                        for ip, (all_macs, ms) in (await asyncio.to_thread(sweep.arp_sweep, card, own)).items():
-                            macs[ip], also[ip], answers[ip] = all_macs[0], all_macs[1:], ms
-                        near.add(own.network)
+                        there = await asyncio.to_thread(look, card, own)
+                        for ip, (all_macs, ms) in there.items():
+                            answers[ip] = ms
+                            if all_macs:
+                                macs[ip], also[ip] = all_macs[0], all_macs[1:]
+                        if there:
+                            near.add(own.network)
                     except OSError as error:
                         self.failed(f"ARP on {card.name}", error)
         everything = [str(ip) for n in self.nets for ip in (n.hosts() if n.num_addresses > 2 else n)]
@@ -152,7 +157,7 @@ class Engine:
         pings = await sweep.ping_all(rest + [ip for ip in answers if self.mine(ip)])
         answers.update(pings)
         answers.update(await sweep.knock([ip for ip in rest if ip not in pings]))
-        table = await asyncio.to_thread(net.neighbours)
+        table = await asyncio.to_thread(net.neighbours, rest)
         for ip, mac in table.items():  # a neighbour that ignores all of this still had to give its hardware address
             if self.mine(ip) and ip not in macs:
                 macs[ip] = mac
@@ -360,7 +365,7 @@ class Engine:
         opened, silent = {}, {}
         for ip, port, ms in ports:
             (silent.setdefault(ip, []) if ms is None else opened.setdefault(ip, [])).append(port if ms is None else ms)
-        here = await asyncio.to_thread(net.neighbours)  # a phone that sleeps answers ARP, but no ping
+        here = await asyncio.to_thread(net.neighbours, [d["ip"] for d in devices if d["ip"] not in pings and d["ip"] not in opened])  # a phone that sleeps answers ARP, but no ping
         results = []
         for d in devices:
             ms = pings.get(d["ip"], min(opened.get(d["ip"], ()), default=None))
@@ -402,5 +407,5 @@ class Engine:
     def state(self):
         s = self.settings
         return {"scanning": self.progress, "networks": [str(n) for n in self.nets], "sources": {
-            "ARP": self.raw, "nmap": self.has_nmap, "mDNS": "mdns" in self.ears.running, "UPnP": "ssdp" in self.ears.running, "DHCP": "dhcp" in self.ears.running or bool(s.leases), "Proxmox": bool(self.proxmox()),
+            "ARP": self.raw or net.WINDOWS, "nmap": self.has_nmap, "mDNS": "mdns" in self.ears.running, "UPnP": "ssdp" in self.ears.running, "DHCP": "dhcp" in self.ears.running or bool(s.leases), "Proxmox": bool(self.proxmox()),
             "UniFi": bool(env("UNIFI_URL")), "OPNsense": bool(env("OPNSENSE_URL")), "pfSense": bool(env("PFSENSE_URL")), "SNMP": bool(self.access()), "NetFlow": bool(self.flows)}}

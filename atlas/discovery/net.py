@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..classifier import normalize_mac
+from . import windows
 
 WINDOWS = platform.system() == "Windows"
 LINUX = platform.system() == "Linux"
@@ -85,9 +86,11 @@ def cards():
         except (ValueError, KeyError):
             return []
     elif WINDOWS:
-        out = run(["powershell", "-NoProfile", "-Command", "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $_.InterfaceIndex.ToString() + ' ' + $_.IPAddress + '/' + $_.PrefixLength }"], 30)
-        for index, pair in re.findall(r"^(\d+) (\S+)", out, re.M):
-            found.setdefault(index, Card(index)).networks.append(ipaddress.ip_interface(pair))
+        out = run(["powershell", "-NoProfile", "-Command", "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $_.InterfaceIndex.ToString() + ' ' + $_.IPAddress + '/' + $_.PrefixLength }; "
+                   "Get-NetAdapter | ForEach-Object { $_.InterfaceIndex.ToString() + ' is ' + $_.MacAddress }"], 30)
+        macs = dict(re.findall(r"^(\d+) is (\S+)", out, re.M))
+        for index, pair in re.findall(r"^(\d+) (\d\S+)", out, re.M):
+            found.setdefault(index, Card(index, normalize_mac(macs.get(index)))).networks.append(ipaddress.ip_interface(pair))
     else:
         name = ""
         for line in run(["ifconfig"]).splitlines():
@@ -120,8 +123,14 @@ def gateway():
         return None
 
 
-def neighbours():
-    """What this computer has learned about its neighbours: {IPv4: mac}. Works on every system, without rights."""
+def neighbours(wanted=()):
+    """What this computer has learned about its neighbours: {IPv4: mac}. Works on every system, without rights.
+    Windows remembers those who left for a long time, so there only the wanted that have just answered count."""
+    if WINDOWS:
+        try:
+            return windows.settled(wanted)
+        except OSError:
+            pass  # the tool below knows less, but something
     table = Path("/proc/net/arp")
     text = table.read_text() if table.exists() else run(["arp", "-a"] if WINDOWS else ["arp", "-an"])
     pairs = {}
@@ -136,6 +145,8 @@ def neighbours():
 
 def neighbours6(card_names):
     """{mac: [IPv6 addresses]}. A greeting to all devices of the network fills the table first."""
+    if WINDOWS:
+        return neighbours6_windows(card_names)
     if not LINUX:
         return {}
     for name in card_names:
@@ -152,4 +163,17 @@ def neighbours6(card_names):
                 found.setdefault(mac, []).append(address)
         except (AttributeError, KeyError, TypeError, ValueError):  # an entry that says nothing useful
             continue
+    return found
+
+
+def neighbours6_windows(card_names):
+    for name in card_names:
+        run(["ping", "-6", "-n", "2", "-w", "1000", f"ff02::1%{name}"], 5)
+    found = {}
+    try:
+        for e in windows.table():
+            if e.card in card_names and ":" in e.ip and e.state in (windows.PROBE, windows.DELAY, windows.STALE, windows.REACHABLE) and not ipaddress.ip_address(e.ip).is_multicast:
+                found.setdefault(e.mac, []).append(e.ip)
+    except OSError:
+        return {}
     return found
