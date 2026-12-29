@@ -10,14 +10,14 @@ It tells you when something new joins or something important goes away. Everythi
 
 ## Windows 11
 
-1. Download `network-atlas-2.1.0-setup.exe` from the [latest release](https://github.com/Jason-Nevill/network-atlas/releases/latest) and run it. Python is included, so there is nothing else to install.
+1. Download `network-atlas-2.1.1-setup.exe` from the [latest release](https://github.com/Jason-Nevill/network-atlas/releases/latest) and run it. Python is included, so there is nothing else to install.
 2. The file is not signed, so Windows warns before it starts: choose *More info*, then *Run anyway*. The SHA-256 is on the release page.
 3. Open Network Atlas from the last page of the setup or from the start menu. It is at `http://127.0.0.1:8095/`, and only this computer can open it.
 
 The first devices appear after seconds. It starts with Windows and keeps watching in the background. To remove it, use *Installed apps* in the settings of Windows; your data stays unless you say otherwise.
 
 - **No driver needed.** Network Atlas asks Windows itself for hardware addresses. Between scans it notices mainly devices that this computer has to do with; a scan finds the others.
-- **Set your home network to "private"** in the settings of Windows. The setup adds two firewall rules for private networks, so that devices can introduce themselves.
+- **Set your home network to "private"** in the settings of Windows. The setup adds a firewall rule for private networks, so that devices can introduce themselves.
 - **Want services and systems identified too?** Install [nmap](https://nmap.org/download.html). Network Atlas works without it.
 - Tested on Windows 11. It is built for 64-bit Windows 10 as well, but was not tested there.
 
@@ -77,7 +77,7 @@ Try it: `python -m atlas explain --mac DA:A1:19:00:00:01 --name Annas-iPhone`
 
 ## Settings
 
-Every setting is explained in [`.env.example`](.env.example). On Windows, options go to the setup: `network-atlas-2.1.0-setup.exe /OPTIONS="--port 8096"`. For the service on Linux they go into `/etc/network-atlas.env`; `python -m atlas serve --help` lists the same as options. Secrets are read from the environment or from files, never shown in the page and never written to the log.
+Every setting is explained in [`.env.example`](.env.example). On Windows, options go to the setup: `network-atlas-2.1.1-setup.exe /OPTIONS="--port 8096"`. For the service on Linux they go into `/etc/network-atlas.env`; `python -m atlas serve --help` lists the same as options. Secrets are read from the environment or from files, never shown in the page and never written to the log.
 
 | To see | You need |
 |---|---|

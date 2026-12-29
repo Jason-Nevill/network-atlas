@@ -14,7 +14,6 @@ from atlas.discovery import net, passive, sweep, windows
 from atlas.engine import Engine
 from atlas.oui import OuiDatabase
 from helpers import by_ip, new_store
-from test_discovery import dhcp
 
 A, B, OWN = "3C:EC:EF:00:00:01", "3C:EC:EF:00:00:02", "3C:EC:EF:00:00:99"
 CARD = net.Card("12", OWN, [ipaddress.ip_interface("192.0.2.9/28")])
@@ -149,7 +148,8 @@ def test_new_neighbours_are_noticed_and_old_ones_are_not(system):
     asyncio.run(go())
 
 
-def test_who_answers_when_the_program_starts_is_there(system):
+def test_the_first_look_at_the_table_only_remembers(system):
+    """Who is still reachable at the second look is there. An old entry is not."""
     system([row("192.0.2.1", A, windows.REACHABLE), row("192.0.2.2", B, windows.STALE)])
     ears, heard = listener()
 
@@ -157,46 +157,17 @@ def test_who_answers_when_the_program_starts_is_there(system):
         task = asyncio.create_task(ears.watch_table(9))
         await asyncio.sleep(0.05)
         task.cancel()
+        assert heard == []
+        task = asyncio.create_task(ears.watch_table(0.01))
+        await asyncio.sleep(0.05)
+        task.cancel()
     asyncio.run(go())
-    assert heard == [("arp", {"ip": "192.0.2.1", "mac": A})]
+    assert set(map(str, heard)) == {str(("arp", {"ip": "192.0.2.1", "mac": A}))}
 
 
 def test_nobody_wanted_nothing_asked(system):
     system(code=5)
     assert windows.settled([]) == {}
-
-
-def test_a_dhcp_request_names_the_device_and_asks_for_it(monkeypatch):
-    ears, heard = listener()
-    asked = []
-
-    async def greet(ip):
-        asked.append(ip)
-    monkeypatch.setattr(ears, "greet", greet)
-
-    async def go():
-        ears.on_dhcp(dhcp(), "203.0.113.5")
-        assert heard == []
-        ears.on_dhcp(dhcp(), "0.0.0.0")
-        await asyncio.sleep(0)
-    asyncio.run(go())
-    assert heard[0][0] == "dhcp" and heard[0][1]["names"] == {"dhcp": "Annas-iPhone"} and asked == ["192.0.2.77"]
-
-
-@pytest.mark.parametrize("router, address", [("192.0.2.1", "192.0.2.9"), ("198.51.100.1", None), (None, None)])
-def test_dhcp_is_heard_only_on_the_card_with_the_router(monkeypatch, router, address):
-    ears, _ = listener()
-    monkeypatch.setattr(passive, "gateway", lambda: router)
-    used = []
-
-    async def go():
-        async def endpoint(_make, local_addr):
-            used.append(local_addr)
-            return None, None
-        monkeypatch.setattr(asyncio.get_running_loop(), "create_datagram_endpoint", endpoint)
-        await ears.hear_dhcp([CARD])
-    asyncio.run(go())
-    assert used == ([(address, 67)] if address else []) and ears.running == (["dhcp"] if address else [])
 
 
 @pytest.mark.parametrize("vpn", [False, True])
@@ -230,5 +201,5 @@ def test_the_installer_opens_the_firewall_only_after_the_program_runs():
     if not script.is_file():
         pytest.skip("the installer is not here")
     text = script.read_text(encoding="utf-8")
-    assert text.index("did not start within a minute") < text.index("New-NetFirewallRule") and text.count("New-NetFirewallRule @rule") == 1 and text.count("DisplayName = ") == 2
+    assert text.index("did not start within a minute") < text.index("New-NetFirewallRule") and text.count("New-NetFirewallRule") == 1 and "LocalPort = 5353, 1900;" in text
     assert re.search(r'Profile = "Private", "Domain"', text) and "Program = $program" in text

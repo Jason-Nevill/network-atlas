@@ -2,7 +2,6 @@
 import asyncio
 import csv
 import ctypes
-import ipaddress
 import re
 import socket
 import struct
@@ -11,7 +10,7 @@ from pathlib import Path
 from ..classifier import normalize_mac
 from . import windows
 from .fingerprint import fetch
-from .net import WINDOWS, gateway
+from .net import WINDOWS
 from .sweep import read_arp
 
 MDNS = ("224.0.0.251", 5353)
@@ -234,7 +233,7 @@ class Listener:
 
     def __init__(self, heard, allowed=lambda ip: True, sniff=True):
         self.heard, self.allowed, self.sniff = heard, allowed, sniff
-        self.mdns = self.ssdp = self.dhcp = self.table = None
+        self.mdns = self.ssdp = self.table = None
         self.raw, self.asked, self.tasks = [], {}, set()
         self.running = []
 
@@ -264,43 +263,10 @@ class Listener:
         elif WINDOWS and cards:
             self.table = asyncio.create_task(self.watch_table())
             self.running.append("arp")
-            await self.hear_dhcp(cards)
-
-    async def hear_dhcp(self, cards):
-        """Windows: requests for an address go to everybody, so an ordinary socket hears them. Only on the card that leads to the router:
-        on the others Windows itself may hand out addresses, to virtual machines or as a hotspot, and needs the port.
-        Unlike on Unix, a socket bound to the address of one card gets the broadcasts of its network there (Microsoft KB 156317)."""
-        router = await asyncio.to_thread(gateway)
-        own = next((str(i.ip) for c in cards for i in c.networks if router and ipaddress.ip_address(router) in i.network), None)
-        if own:
-            try:
-                self.dhcp, _ = await asyncio.get_running_loop().create_datagram_endpoint(lambda: Ear(self.on_dhcp), local_addr=(own, 67))
-                self.running.append("dhcp")
-            except OSError:
-                pass  # this computer is a DHCP server
-
-    def on_dhcp(self, data, ip):
-        said = read_dhcp(data) if ip == "0.0.0.0" or self.allowed(ip) else {}
-        if not said:
-            return
-        self.heard("dhcp", said)
-        if said["ip"] and said["ip"] not in self.own and self.allowed(said["ip"]) and len(self.tasks) < 20:
-            task = asyncio.create_task(self.greet(said["ip"]))
-            self.tasks.add(task)
-            task.add_done_callback(self.tasks.discard)
-
-    @staticmethod
-    async def greet(ip, wait=3):
-        """Asks somebody who has just got an address for the hardware address. That puts the device into the table below."""
-        await asyncio.sleep(wait)
-        try:
-            await asyncio.to_thread(windows.ask, ip)
-        except OSError:
-            pass
 
     async def watch_table(self, pause=5):
-        """Windows: whoever this computer has had to do with stands in its neighbour table. An old entry that is there when the program starts says nothing about today.
-        A reachable one does: that device has answered within the last minute."""
+        """Windows: whoever this computer has had to do with stands in its neighbour table. The first look only remembers what stands there.
+        From the second on, whoever is new in the table or reachable has shown itself since."""
         before = None
         while True:
             try:
@@ -308,8 +274,8 @@ class Listener:
             except OSError:
                 rows = []
             else:
-                for e in rows:
-                    if (e.state == windows.REACHABLE or before is not None and (e.ip, e.mac) not in before) and e.ip not in self.own and self.allowed(e.ip):
+                for e in rows if before is not None else ():
+                    if (e.state == windows.REACHABLE or (e.ip, e.mac) not in before) and e.ip not in self.own and self.allowed(e.ip):
                         self.heard("arp", {"ip": e.ip, "mac": e.mac})
                 before = {(e.ip, e.mac) for e in rows}
             await asyncio.sleep(pause)
@@ -328,7 +294,7 @@ class Listener:
             wire.close()
         if self.table:
             self.table.cancel()
-        for transport in (self.mdns, self.ssdp, self.dhcp):
+        for transport in (self.mdns, self.ssdp):
             if transport:
                 transport.close()
 

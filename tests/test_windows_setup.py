@@ -2,6 +2,8 @@
 import os
 import shutil
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -42,16 +44,24 @@ def test_a_fresh_installation(box):
     assert "URL=http://127.0.0.1:8095/" in (program(box) / "Network Atlas.url").read_text()
     calls, rules = (box / "calls").read_text(), (box / "rules").read_text().splitlines()
     assert f"run {program(box)}/python/python.exe" in calls.replace("\\", "/") and "as NT AUTHORITY\\LOCAL SERVICE" in calls
-    assert len(rules) == 2 and all(r.replace("\\", "/").endswith("|Private Domain|" + str(program(box) / "python/python.exe")) for r in rules)
+    assert len(rules) == 1 and all(r.replace("\\", "/").endswith("|Private Domain|" + str(program(box) / "python/python.exe")) for r in rules)
     assert (box / "state").read_text().strip() == "Running"
 
 
 @needs_powershell
-def test_a_firewall_rule_that_is_refused_is_named_and_the_other_one_stays(box):
+def test_a_firewall_rule_that_is_refused_is_named_and_the_installation_stays(box):
     (box / "policy").touch()
     said = run(box)
-    assert said.returncode == 0 and "DHCP requests' could not be set" in " ".join((said.stdout + said.stderr).split())
-    assert [r.split("|")[0] for r in (box / "rules").read_text().splitlines()] == ["Network Atlas: mDNS and UPnP"]
+    assert said.returncode == 0 and "mDNS and UPnP' could not be set" in " ".join((said.stdout + said.stderr).split())
+    assert not (box / "rules").exists() and (box / "state").read_text().strip() == "Running"
+
+
+@needs_powershell
+def test_an_update_that_no_longer_listens_takes_the_rules_away(box):
+    assert run(box).returncode == 0 and (box / "rules").is_file()
+    said = run(box, "install.ps1", "good", "-Options", "--no-passive")
+    assert said.returncode == 0, said.stdout + said.stderr
+    assert not (box / "rules").exists() and "--no-passive" in (box / "task").read_text()
 
 
 @needs_powershell
@@ -75,34 +85,105 @@ def test_an_update_that_does_not_start_brings_the_earlier_version_back(box):
 
 
 @needs_powershell
+def test_an_update_that_cannot_move_its_folder_brings_the_earlier_version_back(box):
+    assert run(box).returncode == 0
+    (box / "stuck").touch()
+    said = run(box, "install.ps1", "good, new", "-KeepOptions")
+    assert said.returncode != 0 and "the folder is in use" in said.stdout + said.stderr
+    assert (box / "calls").read_text().count("stuck") == 10  # it was tried, after the earlier version had been moved away
+    assert (program(box) / "atlas/state").read_text() == "good" and (box / "state").read_text().strip() == "Running"
+    assert [p.name for p in (box / "pf").iterdir()] == ["Network Atlas"]
+
+
+@needs_powershell
 def test_failures_of_a_first_installation_leave_nothing(box):
     assert run(box, "install.ps1", "broken").returncode != 0
-    assert list((box / "pf").iterdir()) == [] and not (box / "task").exists() and not (box / "rules").exists()
+    assert list((box / "pd").iterdir()) == [] and list((box / "pf").iterdir()) == [] and not (box / "task").exists() and not (box / "rules").exists()
     (box / "foreign").touch()
     said = run(box)
     assert said.returncode != 0 and "used by another program" in said.stdout + said.stderr
     (box / "foreign").unlink()
     (box / "src/python/python.exe").write_text("#!/bin/sh\nexit 1\n")
     said = run(box)
-    assert said.returncode != 0 and "does not run on this computer" in said.stdout + said.stderr and list((box / "pf").iterdir()) == []
+    assert said.returncode != 0 and "does not run on this computer" in said.stdout + said.stderr and list((box / "pf").iterdir()) == [] and list((box / "pd").iterdir()) == []
+    (box / "pd/Network Atlas").mkdir()
+    (box / "pd/Network Atlas/atlas.db").write_text("mine")  # left by an earlier installation
+    assert run(box).returncode != 0 and (box / "pd/Network Atlas/atlas.db").read_text() == "mine"
 
 
 @needs_powershell
-def test_the_script_in_place_of_the_setup_program_keeps_the_way_out(box):
-    """And the setup program takes over an installation made by the script."""
+def test_only_one_installs_at_a_time(box):
+    """The first one waits in the middle (BOX/hold). A second one, and removing, must not touch anything."""
+    (box / "hold").touch()
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(run, box)
+        for _ in range(600):
+            if (box / "holding").exists():
+                break
+            time.sleep(0.1)
+        try:
+            for script in ("install.ps1", "uninstall.ps1"):
+                said = run(box, script)
+                assert said.returncode != 0 and "at this moment" in said.stdout + said.stderr
+            assert (box / "pf/Network Atlas.new").is_dir() and (box / "pd/Network Atlas").is_dir() and not first.done()
+        finally:
+            (box / "hold").unlink()
+        said = first.result()
+    assert said.returncode == 0, said.stdout + said.stderr
+    assert (box / "state").read_text().strip() == "Running"
+    assert run(box, "uninstall.ps1").returncode == 0  # and the lock is free again
+
+
+@needs_powershell
+@pytest.mark.parametrize("port", ["99999999999", "65536", "0"])
+def test_a_port_that_does_not_exist_changes_nothing(box, port):
     assert run(box).returncode == 0
+    said = run(box, "install.ps1", "good, new", "-Options", f"--port {port}")
+    assert said.returncode != 0 and "port does not exist" in said.stdout + said.stderr
+    assert (box / "state").read_text().strip() == "Running" and (program(box) / "atlas/state").read_text() == "good"
+
+
+def test_the_setup_program_names_the_licence_of_the_project():
+    script = (HERE / "windows/setup.nsi").read_text()
+    assert "Apache License 2.0" in script and "MIT" not in script.replace("LIMIT", "")
+
+
+def own_python(box, monkeypatch):
+    """From now on install.ps1 runs without the setup program and finds a Python on the computer."""
     shutil.rmtree(box / "src/python")
     (box / "src/uninstall.exe").unlink()
     tools = box / "tools"
     tools.mkdir()
     (tools / "python.exe").write_text('#!/bin/sh\ncase "$1 $2" in "-c import"*) echo "$0";; "-m venv") mkdir -p "$3/Scripts"; cp "$0" "$3/Scripts/python.exe";; esac\n')
     (tools / "python.exe").chmod(0o755)
-    path = os.environ["PATH"]
-    os.environ["PATH"] = f"{tools}:{path}"
-    try:
-        said = run(box)
-    finally:
-        os.environ["PATH"] = path
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+
+
+@needs_powershell
+def test_with_an_own_python_the_rules_name_the_process_that_listens(box, monkeypatch):
+    own_python(box, monkeypatch)
+    said = run(box)
+    assert said.returncode == 0, said.stdout + said.stderr
+    rules = (box / "rules").read_text().splitlines()
+    assert len(rules) == 1 and all(r.endswith(f"|{box}/base/python.exe") for r in rules)
+
+
+@needs_powershell
+def test_an_unknown_program_costs_the_rules_and_not_the_installation(box, monkeypatch):
+    own_python(box, monkeypatch)
+    (box / "secret").touch()
+    said = run(box)
+    text = " ".join((said.stdout + said.stderr).split())
+    assert said.returncode == 0 and "firewall rule was not set" in text and "Network Atlas runs:" in text
+    assert not (box / "rules").exists() and (box / "state").read_text().strip() == "Running"
+
+
+@needs_powershell
+def test_the_script_in_place_of_the_setup_program_keeps_the_way_out(box, monkeypatch):
+    """And the setup program takes over an installation made by the script."""
+    assert run(box).returncode == 0
+    own_python(box, monkeypatch)
+    said = run(box)
     assert said.returncode == 0, said.stdout + said.stderr
     assert (program(box) / "uninstall.exe").is_file() and (program(box) / "venv").is_dir() and not (program(box) / "python").exists()
     (box / "src/python").mkdir()

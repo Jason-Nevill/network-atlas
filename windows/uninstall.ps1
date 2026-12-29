@@ -2,6 +2,11 @@
 param([switch]$Data)
 $ErrorActionPreference = "Stop"
 $place = Join-Path $env:ProgramFiles "Network Atlas"
+# Only one at a time installs or removes, because all use the same folders. Windows frees the lock when the program that holds it ends.
+$lock = New-Object System.Threading.Mutex($false, "Global\Network Atlas setup")
+$mine = try { $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $true }  # the one before was ended in the middle
+if (-not $mine) { $lock.Dispose(); throw "Network Atlas is being installed or removed at this moment. Try again when that has ended. Nothing was changed." }
+trap { if ($mine) { $mine = $false; $lock.ReleaseMutex(); $lock.Dispose() }; break }
 Stop-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue
 if (Get-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName "Network Atlas" -Confirm:$false }
 Get-NetFirewallRule -Group "Network Atlas" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -15,3 +20,4 @@ foreach ($folder in $folders) {
     }
 }
 Write-Host "Network Atlas is removed."
+$mine = $false; $lock.ReleaseMutex(); $lock.Dispose()

@@ -6,6 +6,11 @@ param([string]$Options = "", [switch]$KeepOptions)
 $ErrorActionPreference = "Stop"
 $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Please open PowerShell as administrator." }
+# Only one at a time installs or removes, because all use the same folders. Windows frees the lock when the program that holds it ends.
+$lock = New-Object System.Threading.Mutex($false, "Global\Network Atlas setup")
+$mine = try { $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $true }  # the one before was ended in the middle
+if (-not $mine) { $lock.Dispose(); throw "Network Atlas is being installed or removed at this moment. Try again when that has ended. Nothing was changed." }
+trap { if ($mine) { $mine = $false; $lock.ReleaseMutex(); $lock.Dispose() }; break }
 if ($KeepOptions -and -not $Options) {
     $earlier = Get-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue
     if ($earlier -and "$($earlier.Actions[0].Arguments)" -match '--data "[^"]*" ?(.*)$') { $Options = $Matches[1].Trim() }
@@ -21,10 +26,15 @@ if (-not $bundled) {
     if (-not $python) { throw "Python 3.10 or newer is needed. Install it from python.org for all users." }
 }
 
+$port = 8095
+if ($Options -match '--port +(\d+)') {
+    $wanted = $Matches[1].TrimStart("0")
+    if ($wanted.Length -lt 1 -or $wanted.Length -gt 5 -or [int]$wanted -gt 65535) { throw "This port does not exist: $($Matches[1]). Choose one from 1 to 65535. Nothing was changed." }
+    $port = [int]$wanted
+}
 # An earlier Network Atlas gives the port back. Any other program that holds it stops the installation here, before anything is copied, and the earlier one goes on.
 $ran = (Get-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue).State -eq "Running"
 Stop-ScheduledTask -TaskName "Network Atlas" -ErrorAction SilentlyContinue
-$port = if ($Options -match '--port +(\d+)') { [int]$Matches[1] } else { 8095 }
 foreach ($wait in 1..10) {
     $taken = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $taken) { break }
@@ -47,6 +57,7 @@ function Move-Folder($from, $to) {
         Start-Sleep -Seconds 1
     }
 }
+$had_data = Test-Path $data
 $touched = $placed = $false  # was the earlier version touched; is the folder the new one
 try {
     if (Test-Path $new) { Remove-Item $new -Recurse -Force }
@@ -73,7 +84,7 @@ try {
     if (Test-Path $old) { Remove-Item $old -Recurse -Force }
     $touched = $true
     if (Test-Path $place) { Move-Folder $place $old }
-    $placed = $true
+    $placed = $true  # before the move: if it fails, the earlier version must come back too
     Move-Folder $new $place
     Register-ScheduledTask -TaskName "Network Atlas" -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -Principal $account -Force | Out-Null
     Start-ScheduledTask -TaskName "Network Atlas"
@@ -102,21 +113,22 @@ try {
         else { Unregister-ScheduledTask -TaskName "Network Atlas" -Confirm:$false -ErrorAction SilentlyContinue }
     }
     Remove-Item $new -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $had_data) { Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }  # made by this installation; data from before always stays
     if ($ran) { Start-ScheduledTask -TaskName "Network Atlas" }
     throw $reason
 }
 
-# Devices introduce themselves with these messages. The firewall lets them in for Python only, and only in private networks. Without the rules Network Atlas works, but knows less.
+# Devices introduce themselves with these messages. The firewall lets them in for Python only, and only in private networks. Without the rule Network Atlas works, but knows less.
+# The rules of an earlier installation go first, also when this one does not listen (--no-passive).
+try { Get-NetFirewallRule -Group "Network Atlas" -ErrorAction SilentlyContinue | Remove-NetFirewallRule } catch { Write-Warning "The earlier firewall rules could not be removed: $_" }
 if ($Options -notmatch '--no-passive') {
-    # python.exe of a virtual environment only starts the Python it was made from. That one holds the connections, so the rules name it.
-    $program = if ($bundled) { Join-Path $place $runs_with } else { & (Join-Path $place $runs_with) -c "import sys; print(sys._base_executable)" }
-    $rule = @{ Group = "Network Atlas"; Direction = "Inbound"; Action = "Allow"; Protocol = "UDP"; Profile = "Private", "Domain"; Program = $program }
-    # Who asks for an address has none yet, so the second rule cannot name the local network. The program drops what comes from elsewhere.
-    $doors = @{ DisplayName = "Network Atlas: mDNS and UPnP"; LocalPort = 5353, 1900; RemoteAddress = "LocalSubnet" },
-             @{ DisplayName = "Network Atlas: DHCP requests"; LocalPort = 67; RemotePort = 68 }
-    try { Get-NetFirewallRule -Group "Network Atlas" -ErrorAction SilentlyContinue | Remove-NetFirewallRule } catch { Write-Warning "The earlier firewall rules could not be removed: $_" }
-    foreach ($door in $doors) {
-        try { New-NetFirewallRule @rule @door | Out-Null } catch { Write-Warning "The firewall rule '$($door.DisplayName)' could not be set, so Network Atlas will not hear these messages. Run this again to repeat it. The reason: $_" }
+    # The rule names the program of the process that shows the page, because it also holds the other connections.
+    # That is not python.exe of the virtual environment: this one only starts the Python it was made from.
+    $program = if ($bundled) { Join-Path $place $runs_with } else { try { (Get-Process -Id $heard.OwningProcess).Path } catch { $null } }
+    if (-not $program) { Write-Warning "The firewall rule was not set, because Windows did not say which program to allow. Network Atlas works, but hears less. Run this again to repeat it." }
+    else {
+        $rule = @{ Group = "Network Atlas"; DisplayName = "Network Atlas: mDNS and UPnP"; Direction = "Inbound"; Action = "Allow"; Protocol = "UDP"; LocalPort = 5353, 1900; RemoteAddress = "LocalSubnet"; Profile = "Private", "Domain"; Program = $program }
+        try { New-NetFirewallRule @rule | Out-Null } catch { Write-Warning "The firewall rule '$($rule.DisplayName)' could not be set, so Network Atlas will not hear these messages. Run this again to repeat it. The reason: $_" }
     }
     if (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -eq "Public" }) {
         Write-Host "Windows treats a network of this computer as public. If it is your own, set it to private in the settings of Windows, or devices cannot introduce themselves."
@@ -126,3 +138,4 @@ Set-Content (Join-Path $place "Network Atlas.url") "[InternetShortcut]", "URL=ht
 Write-Host "Network Atlas runs: http://${at}:$port/"
 if (Test-Path (Join-Path $place "uninstall.exe")) { Write-Host "To remove it: Windows settings, Installed apps, Network Atlas" }
 else { Write-Host "To remove it: Unregister-ScheduledTask `"Network Atlas`" and Remove-NetFirewallRule -Group `"Network Atlas`", then delete $place, $old and $data" }
+$mine = $false; $lock.ReleaseMutex(); $lock.Dispose()

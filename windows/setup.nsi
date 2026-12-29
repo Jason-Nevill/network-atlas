@@ -21,7 +21,7 @@ VIAddVersionKey ProductName "${NAME}"
 VIAddVersionKey ProductVersion "${VERSION}"
 VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey FileDescription "${NAME} setup"
-VIAddVersionKey LegalCopyright "MIT License"
+VIAddVersionKey LegalCopyright "Apache License 2.0"
 ShowInstDetails show
 ShowUninstDetails show
 
@@ -30,7 +30,7 @@ ShowUninstDetails show
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${NSISDIR}/Contrib/Graphics/Wizard/nsis3-metro.bmp"
 !define MUI_FINISHPAGE_NOAUTOCLOSE
-!define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for all users. It starts with the computer and shows its page only on this computer.$\r$\n$\r$\nTwo rules are added to the Windows firewall, so that devices of a private network can introduce themselves.$\r$\n$\r$\nAn earlier version is updated. Its data and options stay.$\r$\n$\r$\nScan only networks that you own or are allowed to scan."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for all users. It starts with the computer and shows its page only on this computer.$\r$\n$\r$\nA rule is added to the Windows firewall, so that devices of a private network can introduce themselves.$\r$\n$\r$\nAn earlier version is updated. Its data and options stay.$\r$\n$\r$\nScan only networks that you own or are allowed to scan."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenPage
@@ -83,8 +83,11 @@ Section
   DetailPrint "Installing and starting. This can take a minute."
   nsExec::ExecToLog '${POWERSHELL} "$PLUGINSDIR\payload\install.ps1" -KeepOptions $Options'
   Pop $0
+  ${IfNot} ${FileExists} "$INSTDIR\uninstall.exe"
+    StrCpy $0 "the program is not there"
+  ${EndIf}
+  ; Any code but 0 is a failure, also when an earlier version is still in place.
   ${If} $0 != 0
-  ${OrIfNot} ${FileExists} "$INSTDIR\uninstall.exe"
     DetailPrint "The installation failed ($0). The reason is written above."
     SetErrorLevel 1
     MessageBox MB_ICONSTOP "${NAME} was not installed. If there was an earlier version, it is still in place.$\r$\n$\r$\nThe window behind this one shows the reason. A right click copies the text." /SD IDOK
